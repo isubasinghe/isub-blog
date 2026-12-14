@@ -68,7 +68,7 @@ The false sharing that hurts the most is in the head and tail counters. If both 
 
 ### How the ring buffer works
 
-The ring buffer is backed by `mmap`'d memory, which lets us ask for huge pages (`MAP_HUGETLB`) and fall back to normal pages when none are available. A 32 KB ring is only 8 small pages, so the TLB is not under any real pressure at this size, huge pages start to matter as the buffer grows. Capacity is always a power of two, so index wrapping is a bitmask (`index & (capacity - 1)`) instead of a modulo, a single instruction in place of a division.
+The ring buffer is backed by `mmap`'d memory, which lets us ask for huge pages (`MAP_HUGETLB`) and fall back to normal pages when none are available. A 32 KB ring is only 8 small pages, so the TLB is not under any real pressure at this size, huge pages start to matter as the buffer grows. Capacity is always a power of two, so index wrapping is a bitmask (`index & (capacity - 1)`) instead of a modulo, when you care about performance even details like this matter, although its likely that your compiler probably figured this one out.
 
 <RingBufferAnimation client:load />
 
@@ -78,7 +78,7 @@ Remember that each slot in the ring buffer is one cache line, so every write and
 
 ### Maximising pipelining by minimising stalls
 
-Your CPU doesn't execute one instruction at a time. It has a pipeline, in the textbook version this is fetch, decode, execute, memory, writeback, and it overlaps them so multiple instructions are in flight at once. While one instruction is executing, the next is being decoded, and the one after that is being fetched. A modern x86 core takes this much further, it is a deep out of order machine with hundreds of instructions in flight, and when things flow smoothly it retires several instructions per cycle.
+Your CPU doesn't execute one instruction at a time. It has a pipeline, in the textbook version this is fetch, decode, execute, memory, writeback, and it overlaps them so multiple instructions are in flight at once. While one instruction is executing, the next is being decoded, and the one after that is being fetched. A modern x86 core takes this much further, it is a deep out of order machine with hundreds of instructions in flight, and when things flow smoothly it finishes (apparently called retiring in CPU architect literature) several instructions per cycle.
 
 A pipeline stall is when something blocks this. In our case the usual culprit is a load instruction that misses L1. The core issues the load, however, the data has to come from somewhere else (another core's cache, L3, or DRAM), this means that anything depending on it is stuck waiting until it arrives.
 
