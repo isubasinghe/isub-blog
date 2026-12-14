@@ -56,7 +56,7 @@ So the coherence protocol isn't something we have to work around. It is the tran
 
 ### Why cache line sized slots matter.
 
-Most SPSC queues treat slot size as whatever `sizeof(T)` happens to be. Nobody really thinks about it.
+Most SPSC queues treat slot size as whatever `sizeof(T)` happens to be.
 
 Consider a queue of `u32` values. Each element is 4 bytes. A single 64-byte cache line holds 16 of them. When the producer writes slot N, it modifies a cache line that also contains slots N-1 through N-15. If the consumer is reading any of those adjacent slots, the producer's write invalidates the consumer's copy of the entire line. The consumer has to re-fetch it via a coherence snoop. This is false sharing. The two cores aren't touching the same data, but they're fighting over the same coherence unit.
 
