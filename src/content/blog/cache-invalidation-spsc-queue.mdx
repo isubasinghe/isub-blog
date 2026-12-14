@@ -68,7 +68,7 @@ The false sharing that hurts the most is not in the slots at all, it is in the h
 
 ### How the ring buffer works
 
-The ring buffer is backed by `mmap`'d memory, which gives us page-aligned allocation without the allocator's metadata getting in the way. Capacity is always a power of two, so index wrapping is a bitmask (`index & (capacity - 1)`) instead of a modulo. One instruction instead of a division.
+The ring buffer is backed by `mmap`'d memory, which lets us ask for huge pages (`MAP_HUGETLB`) and fall back to normal pages when none are available. A 32 KB ring is only 8 small pages, so the TLB is not under any real pressure at this size, huge pages start to matter as the buffer grows. Capacity is always a power of two, so index wrapping is a bitmask (`index & (capacity - 1)`) instead of a modulo. One instruction instead of a division.
 
 <RingBufferAnimation client:load />
 
