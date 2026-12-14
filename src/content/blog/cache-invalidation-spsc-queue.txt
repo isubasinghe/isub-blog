@@ -1,0 +1,113 @@
+---
+title: "Abusing the Cache Coherence Protocol for a Fast SPSC Queue"
+path: cache-invalidation-spsc-queue
+description: Building a high-throughput SPSC queue by treating the cache coherence protocol as the transport layer
+date: 2026-4-13
+---
+import MESIAnimation from '../../components/MESIAnimation.tsx';
+import RingBufferAnimation from '../../components/RingBufferAnimation.tsx';
+import RingBufferCachedAnimation from '../../components/RingBufferCachedAnimation.tsx';
+import AtomicOpsCalculator from '../../components/AtomicOpsCalculator.tsx';
+
+# Abusing the Cache Coherence Protocol for a Fast SPSC Queue
+
+Cache invalidation is normally seen as a bad thing, but this doesn't always have to be the case. There are ways in which you can (ab)use the cache coherency protocol to get data transfer over the memory fabric itself.
+
+As a part of my yak shaving for my key value database named <a href="https://github.com/isubasinghe/kvellox" target="_blank" rel="noreferrer noopener">kvell</a>, I built a stupidly fast spsc queue over a ring buffer.
+
+The implementation focussed on achieving:
+  * Minimise TLB misses
+  * Minimise cache misses
+  * Minimise cross-core atomic loads in order to stop the counters' cache lines bouncing between cores.
+  * Maximise vectorisation opportunities.
+  * Minimise the amount of compute as well obviously.
+
+The performance of this queue is mostly due to aspects outside your direct control and that should make you feel uncomfortable as a programmer. But unfortunately, instead of us being given the capability to control the underlying hardware, we are instead given a leaky abstraction of said hardware. I will stop my rant of hardware and software here else this blog post will continue on with no end in sight about hardware, the C memory model and Linux.
+
+## What is inter-core communication?
+When most people think of inter-core communication, shared memory is what pops into mind.
+Core A copies into a buffer, signals that it's done processing and Core B reads off that buffer. 
+
+But unfortunately, this is too shallow of a picture of what really goes on under the hood in our tremendously complex
+hardware.
+
+## An introduction to MESI.
+Modern x86 CPUs implement variants of the MESI protocol (MESIF on Intel, MOESI on AMD) to keep caches coherent across cores.
+The extra states don't change the picture for this post, so we will stick to the basic four. Every cache line in this system is one of four states:
+* **Modified** - This core has written to the line. It is the only valid copy in the system. Main memory is stale.
+* **Exclusive** - This core has the only copy but it hasn't been written to yet. Main memory is still up to date.
+* **Shared** - Multiple cores have a read only copy of this line.
+* **Invalid** - The line has been invalidated. It is meaningless.
+
+<MESIAnimation client:load />
+
+Did you notice that we didn't actually touch DRAM itself much?
+Crazy right? But that is how modern hardware tries to mitigate the fact that DRAM is super expensive
+to operate on. A single DRAM operation can cost as much as 500 instructions, stalling on DRAM operations is a nice way to
+absolutely destroy performance.
+
+What if we can use this knowledge to build a super data transfer mechanism? One that hardly touches DRAM and uses the interconnect as a stupid fast inter-core communication data bus?
+
+### The core insight
+
+If we make a 512-slot ring buffer where each slot is exactly 64 bytes (one cache line), the entire working set is 32 KB, which is about the size of L1 by itself and fits comfortably in L2. After warmup the working set never leaves cache, the lines just bounce between cores, carried by the coherence protocol, without touching main memory.
+
+This means that the coherence protocol is our transport layer, we are using the interconnect as a core-to-core message bus.
+
+### Why cache line sized slots matter.
+
+Most SPSC queues treat slot size as whatever `sizeof(T)` happens to be.
+
+Consider a queue of `u32` values. Each element is 4 bytes, so a single 64-byte cache line holds 16 of them. When the producer writes slot N, it modifies a cache line that also contains slots N-1 through N-15. If the consumer is reading any of those adjacent slots, the producer's write invalidates the consumer's copy of the entire line and the consumer has to re-fetch it via a coherence snoop. This is false sharing, the two cores aren't touching the same data but they are fighting over the same coherence unit.
+
+If each slot is exactly one cache line (64 bytes), every produce and consume is one clean cache line transfer (a single write, invalidation and snoop), which is the minimum cost the protocol allows per line.
+
+Note that this is a trade. When the reader drains in batches, a packed line carries 16 `u32`s in a single transfer, padding every slot gives that up (and uses 16 times the cache) in exchange for a predictable cost per element. It makes the most sense when your messages are close to a cache line in size anyway.
+
+The false sharing that hurts the most is in the head and tail counters. If both counters sat on the same line, every write would invalidate the line the reader needs and every read would invalidate the line the writer needs. As a result, the head and tail each get a cache line to themselves, and each side keeps its cached copy of the other's counter (more on that below) in its own private memory.
+
+### How the ring buffer works
+
+The ring buffer is backed by `mmap`'d memory, which lets us ask for huge pages (`MAP_HUGETLB`) and fall back to normal pages when none are available. A 32 KB ring is only 8 small pages, so the TLB is not under any real pressure at this size, huge pages start to matter as the buffer grows. Capacity is always a power of two, so index wrapping is a bitmask (`index & (capacity - 1)`) instead of a modulo, a single instruction in place of a division.
+
+<RingBufferAnimation client:load />
+
+Remember that each slot in the ring buffer is one cache line, so every write and read you just saw in that animation is the same MESI dance from earlier. The producer writes a slot and that line goes Modified in its L1, the consumer then reads the slot and the coherence protocol snoops it out of the producer's cache, all of it core-to-core with DRAM left out of the picture.
+
+512 slots is 32 KB and L1 is typically 32-48 KB, so the ring would fill it with no room left for anything else, although L2 holds it easily. After the initial page faults on first touch, every data access for the lifetime of the queue is served from a cache (either this core's own or the other core's), the data never falls out to main memory.
+
+### Maximising pipelining by minimising stalls
+
+Your CPU doesn't execute one instruction at a time. It has a pipeline, in the textbook version this is fetch, decode, execute, memory, writeback, and it overlaps them so multiple instructions are in flight at once. While one instruction is executing, the next is being decoded, and the one after that is being fetched. A modern x86 core takes this much further, it is a deep out of order machine with hundreds of instructions in flight, and when things flow smoothly it retires several instructions per cycle.
+
+A pipeline stall is when something blocks this. In our case the usual culprit is a load instruction that misses L1. The core issues the load, however, the data has to come from somewhere else (another core's cache, L3, or DRAM), this means that anything depending on it is stuck waiting until it arrives.
+
+Out of order execution hides some of that latency. The load of the head/tail counter feeds into the comparison that decides the next iteration, so the branch predictor guesses that the queue isn't full (or empty) and the core carries on speculatively. Nothing can retire until the load comes back, and a wrong guess throws all of that speculative work away.
+
+The naive ring buffer has this problem, every queue operation does 2 atomic loads and 1 atomic store. The atomics themselves are not the expensive part, the queue only uses relaxed, acquire and release orderings, and on x86 those compile down to plain `mov` instructions. The expensive part is that one of those loads is cross-core, it has to snoop a cache line out of the other core's cache, a request that goes through the shared L3 (or its directory) instead of going straight from one L1 to the other. That's ~40-70 cycles before the data arrives when both cores share an L3, and several times that when they don't (across core complexes on AMD, or across sockets). It gets worse, the snoop drags the counter's line into Shared, so the owner's next store has to invalidate the other core's copy in order to take the line back. The counter's cache line ends up bouncing between the two cores on every single operation.
+
+The fix is to cache the other side's counter locally. The writer keeps a `tail_cache` (a plain non-atomic integer) and the reader keeps a `head_cache`. You check the local copy first, if it says the queue isn't full (or empty), you skip the cross-core load entirely. You only pay for the snoop when the cached value is stale enough to give a wrong answer, the rest of the time the other side's counter stays put in its owner's cache.
+
+The cache is only wrong when the queue is nearly full or nearly empty. Unfortunately, that is where a queue spends most of its time, the two sides never run at exactly the same rate, so the queue drifts towards empty when the reader is faster and towards full when the writer is faster. The slower side gets the full benefit, its cross-core loads drop from one per operation to roughly one per 512 operations. The faster side keeps catching up, and it still has to refresh its cached value almost every time it does.
+
+<RingBufferCachedAnimation client:load />
+
+Play around with the calculator below. Crank the buffer capacity up to 512 and watch the cross-core loads disappear. Drag it back to 1 and they equalise, because with a single slot the cache is always stale. Note that the calculator shows the best case, where neither side keeps running into the other, the side that is catching up will see more cross-core loads than this.
+
+<AtomicOpsCalculator client:load />
+
+
+### Why the raw pointer API matters
+
+### Raw manual mmap-ed backed memory
+
+
+### Benchmark results
+
+
+### Latency is the real highlight
+
+### Confirming the binary and auditing the assembly.
+
+
+### Examining the cache utilisation
