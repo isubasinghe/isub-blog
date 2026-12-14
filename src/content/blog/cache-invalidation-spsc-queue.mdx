@@ -1,5 +1,5 @@
 ---
-title: "Cache Invalidation Makes Your Code Fast: Building an SPSC Queue"
+title: "Abusing the Cache Coherence Protocol for a Fast SPSC Queue"
 path: cache-invalidation-spsc-queue
 description: Building a high-throughput SPSC queue by treating the cache coherence protocol as the transport layer
 date: 2026-4-13
@@ -9,7 +9,7 @@ import RingBufferAnimation from '../../components/RingBufferAnimation.tsx';
 import RingBufferCachedAnimation from '../../components/RingBufferCachedAnimation.tsx';
 import AtomicOpsCalculator from '../../components/AtomicOpsCalculator.tsx';
 
-# Cache Invalidation Makes Your Code Fast: Building an SPSC queue.
+# Abusing the Cache Coherence Protocol for a Fast SPSC Queue
 
 Cache invalidation is normally seen as a bad thing, but this doesn't always have to be the case. There are ways in which you can (ab)use the cache coherency protocol to get data transfer over the memory fabric itself.
 
