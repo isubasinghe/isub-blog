@@ -84,11 +84,11 @@ The naive ring buffer has this problem. Every queue operation does 2 atomic load
 
 The fix: cache the other side's counter locally. The writer keeps a `tail_cache`, a plain integer, not atomic. The reader keeps a `head_cache`. You check the local copy first. If it says the queue isn't full (or empty), you skip the cross-core load entirely. You only pay for the snoop when the cached value is stale enough to give a wrong answer.
 
-When is the cache wrong? Only when the queue is nearly full or nearly empty. With a 512-slot buffer that rarely happens in steady state. Cross-core loads drop from one per operation to roughly one per 512 operations.
+When is the cache wrong? Only when the queue is nearly full or nearly empty. Unfortunately, that is where a queue spends most of its time, the two sides never run at exactly the same rate, this means that the queue drifts towards empty when the reader is faster and towards full when the writer is faster. The slower side gets the full benefit, its cross-core loads drop from one per operation to roughly one per 512 operations. The faster side keeps catching up, however, and it still has to refresh its cached value almost every time it does.
 
 <RingBufferCachedAnimation client:load />
 
-Play around with the calculator below. Crank the buffer capacity up to 512 and watch the cross-core loads disappear. Drag it back to 1 and they equalise, because with a single slot the cache is always stale. For most producer-consumer patterns a few hundred slots is enough to make cross-core traffic negligible.
+Play around with the calculator below. Crank the buffer capacity up to 512 and watch the cross-core loads disappear. Drag it back to 1 and they equalise, because with a single slot the cache is always stale. Note that the calculator shows the best case, where neither side keeps running into the other, the side that is catching up will see more cross-core loads than this.
 
 <AtomicOpsCalculator client:load />
 
