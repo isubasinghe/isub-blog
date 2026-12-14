@@ -80,7 +80,7 @@ Remember that each slot in the ring buffer is one cache line. Every write and re
 
 Your CPU doesn't execute one instruction at a time. It has a pipeline, in the textbook version this is fetch, decode, execute, memory, writeback, and it overlaps them so multiple instructions are in flight at once. While one instruction is executing, the next is being decoded, and the one after that is being fetched. A modern x86 core takes this much further, it is a deep out of order machine with hundreds of instructions in flight, and when things flow smoothly it retires several instructions per cycle.
 
-A pipeline stall is when something blocks this. In our case the usual culprit is a load instruction that misses L1. The core issues the load, but the data has to come from somewhere else, another core's cache, L3, or DRAM. Until it arrives, anything that depends on it just sits there waiting.
+A pipeline stall is when something blocks this. In our case the usual culprit is a load instruction that misses L1. The core issues the load, however, the data has to come from somewhere else (another core's cache, L3, or DRAM), this means that anything depending on it is stuck waiting until it arrives.
 
 Out of order execution hides some of that latency. The load of the head/tail counter feeds into the comparison that decides the next iteration, so the branch predictor guesses that the queue isn't full (or empty) and the core carries on speculatively. Nothing can retire until the load comes back, however, and a wrong guess throws all of that speculative work away.
 
