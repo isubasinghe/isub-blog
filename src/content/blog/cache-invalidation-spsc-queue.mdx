@@ -60,7 +60,11 @@ Most SPSC queues treat slot size as whatever `sizeof(T)` happens to be.
 
 Consider a queue of `u32` values. Each element is 4 bytes. A single 64-byte cache line holds 16 of them. When the producer writes slot N, it modifies a cache line that also contains slots N-1 through N-15. If the consumer is reading any of those adjacent slots, the producer's write invalidates the consumer's copy of the entire line. The consumer has to re-fetch it via a coherence snoop. This is false sharing. The two cores aren't touching the same data, but they're fighting over the same coherence unit.
 
-If each slot is exactly one cache line (64 bytes), every produce and consume is one clean cache line transfer. One write, one invalidation, one snoop. That's the minimum cost the protocol allows.
+If each slot is exactly one cache line (64 bytes), every produce and consume is one clean cache line transfer. One write, one invalidation, one snoop. That's the minimum cost the protocol allows per line.
+
+Note that this is a trade and not a free win. When the reader drains in batches, a packed line carries 16 `u32`s in a single transfer, padding every slot gives that up (and uses 16 times the cache) in exchange for a predictable cost per element. It makes the most sense when your messages are close to a cache line in size anyway.
+
+The false sharing that hurts the most is not in the slots at all, it is in the head and tail counters. If both counters sat on the same line, every write would invalidate the line the reader needs and every read would invalidate the line the writer needs. As a result, the head and tail each get a cache line to themselves, and each side keeps its cached copy of the other's counter (more on that below) in its own private memory.
 
 ### How the ring buffer works
 
