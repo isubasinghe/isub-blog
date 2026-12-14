@@ -32,8 +32,8 @@ But unfortunately, this is too shallow of a picture of what really goes on under
 hardware.
 
 ## An introduction to MESI.
-Modern x86 CPUs implement the MESI protocol to keep caches coherent across cores.
-Every cache line in this system is one of four states:
+Modern x86 CPUs implement variants of the MESI protocol (MESIF on Intel, MOESI on AMD) to keep caches coherent across cores.
+The extra states don't change the picture for this post, so we will stick to the basic four. Every cache line in this system is one of four states:
 * **Modified** - This core has written to the line. It is the only valid copy in the system. Main memory is stale.
 * **Exclusive** - This core has the only copy but it hasn't been written to yet. Main memory is still up to date.
 * **Shared** - Multiple cores have a read only copy of this line.
