@@ -1,4 +1,4 @@
-import{c as y,o as $,g as f,u as D,t as v,a as _}from"./web.Q1e7WQ2r.js";import{D as N,N as S}from"./vis-network.BRpqIckS.js";var I=v(`<style>
+import{c as y,o as $,g as f,u as D,t as v,a as _}from"./web.C7PzdK3H.js";import{D as N,N as S}from"./vis-network.BRpqIckS.js";var I=v(`<style>
         .form-container {
           border: 1px solid black;
           padding: 10px;
