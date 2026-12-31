@@ -1,0 +1,9 @@
+---
+title: 'Scott Embeddings: Smuggling a language into Haskell'
+path: 'scott-embeddings-smuggling-a-language-into-haskell'
+description: 'Explore how Scott encoding, GADTs and pattern synonyms let us embed a statically typed language into Haskell while preserving ordinary Haskell syntax'
+date: '2026-12-21'
+---
+
+## Scott Embeddings: Smuggling a language into Haskell
+

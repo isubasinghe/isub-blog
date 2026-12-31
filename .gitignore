@@ -28,6 +28,8 @@
 # misc
 .DS_Store
 .env*
+!/.envrc
+/.direnv/
 
 # debug
 npm-debug.log*
